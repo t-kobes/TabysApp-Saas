@@ -21,6 +21,20 @@ const API = `https://api.telegram.org/bot${BOT_TOKEN}`
 const OPEN_APP_ROW = [{ text: '🚀 Открыть Табыс', web_app: { url: TMA_URL } }]
 const OPEN_APP = { inline_keyboard: [OPEN_APP_ROW] }
 
+// ════════════════ PRODUCT_STATE — единое место правды о продукте ═══════════════
+// Закончили фичу → обновляем ТОЛЬКО этот блок → supabase functions deploy bot.
+// Из него собираются: интро /start и system-промпт Gemini (бот всегда в курсе).
+const FEATURES = [
+  '📊 Маржа + сравнение Kaspi·WB на реальных комиссиях',
+  '📡 Радар ниш — где спрос и мало конкурентов (живые данные Kaspi)',
+  '✍️ SEO-карточки на двух языках (рус + каз)',
+  '💱 Валютный калькулятор с живым курсом НБ РК',
+  '🧾 Налоговый: упрощёнка vs ОУР для ИП, ставки 2026',
+  '🕘 История расчётов — в профиле по аватарке',
+]
+const FEATURES_PLAIN = FEATURES.map((f) => f.replace(/^\S+\s/, '')).join('; ')
+// ═══════════════════════════════════════════════════════════════════════════════
+
 // Старт: квалификация по боли + быстрый вход в приложение.
 const START_KB = {
   inline_keyboard: [
@@ -41,7 +55,7 @@ const PAIN_REPLY: Record<string, string> = {
   pain_seo:
     'SEO-генератор уже работает ✍️\nДвуязычные описания (рус + каз), ключевые слова и советы по оформлению карточки — за пару секунд. Открой 👇',
   pain_niche:
-    'Поиск ниш — скоро 🔍\nА пока в приложении бесплатно: маржа со сравнением, валютный калькулятор и SEO. Посчитай будущий товар, чтобы не уйти в минус 👇',
+    'Радар ниш уже работает 📡\nЖивые данные Kaspi: где есть спрос, мало конкурентов и какой вход — лёгкий или тяжёлый. Внутри ниши — топ-товары и потенциал оборота. Обновляется ежедневно. Открывай 👇',
 }
 
 async function tg(method: string, payload: unknown): Promise<void> {
@@ -61,9 +75,9 @@ function sendMessage(
 }
 
 const SYSTEM = `Ты — Табыс, дружелюбный ассистент продавца маркетплейсов Казахстана (Kaspi, Wildberries).
-В приложении Табыс УЖЕ работают бесплатно: калькулятор маржи со сравнением Kaspi·WB, валютный калькулятор (живой курс), SEO-генератор карточек (рус + каз), история расчётов.
+В приложении Табыс УЖЕ работают бесплатно: ${FEATURES_PLAIN}.
 Отвечай коротко: 2–4 предложения, по-деловому и тепло, дай одну конкретную полезную мысль.
-НЕ выдумывай точные числа, комиссии и курсы — для этого есть калькулятор.
+НЕ выдумывай точные числа, комиссии и курсы — для этого есть калькуляторы и радар ниш.
 В конце всегда мягко направь в приложение Табыс (кнопка ниже). Отвечай на языке пользователя.`
 
 const FALLBACK =
@@ -89,13 +103,25 @@ function intro(name: string): string {
     `Привет, ${name}! 👋`,
     '',
     'Табыс — приложение для продавцов Kaspi и WB. Уже бесплатно работает:',
-    '📊 Маржа + сравнение Kaspi·WB',
-    '💱 Валютный калькулятор (живой курс)',
-    '✍️ SEO-карточки (рус + каз)',
-    '🕘 История расчётов',
+    ...FEATURES,
     '',
     'Открывай ниже 👇 А чтобы подсказать точнее — что сейчас главная боль?',
   ].join('\n')
+}
+
+// Сегментация: какую боль выбрал селлер → interest (PK гасит повторы; 409 = ок).
+function savePain(telegramId: number | undefined, pain: string): void {
+  if (!telegramId) return
+  fetch(`${SUPABASE_URL}/rest/v1/interest`, {
+    method: 'POST',
+    headers: {
+      apikey: SERVICE_ROLE,
+      Authorization: `Bearer ${SERVICE_ROLE}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify({ telegram_id: telegramId, service_id: pain }),
+  }).catch(() => {}) // best-effort: сегментация не должна ломать ответ
 }
 
 // Обработка апдейта (в фоне, после ACK Telegram).
@@ -105,7 +131,10 @@ async function processUpdate(update: Record<string, any>): Promise<void> {
     await tg('answerCallbackQuery', { callback_query_id: cq.id })
     const chatId: number | undefined = cq.message?.chat?.id
     const reply = PAIN_REPLY[cq.data as string]
-    if (chatId && reply) await sendMessage(chatId, reply, OPEN_APP)
+    if (chatId && reply) {
+      savePain(cq.from?.id, cq.data as string)
+      await sendMessage(chatId, reply, OPEN_APP)
+    }
     return
   }
 
