@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Ежедневный снапшот Радара ниш (Kaspi) → Supabase niche_snapshots.
+  launchd, а не cron: если Mac спал в назначенное время, задача выполнится
+  при пробуждении (cron просто пропустил бы день — и дельта спроса умерла бы).
+
+  Установка:   cp scripts/niche-radar/com.tabys.niche-radar.plist ~/Library/LaunchAgents/
+               launchctl load ~/Library/LaunchAgents/com.tabys.niche-radar.plist
+  Проверка:    launchctl list | grep tabys
+  Логи:        /tmp/niche-radar.log  /tmp/niche-radar.err
+  Снять:       launchctl unload ~/Library/LaunchAgents/com.tabys.niche-radar.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tabys.niche-radar</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/kobestamerlan/Documents/B2B TG/scripts/niche-radar/kaspi-radar.mjs</string>
+    <string>--top</string>
+    <string>250</string>
+    <string>--push</string>
+  </array>
+
+  <!-- 09:30 Алматы каждый день -->
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/niche-radar.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/niche-radar.err</string>
+</dict>
+</plist>
