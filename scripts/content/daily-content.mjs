@@ -67,6 +67,9 @@ const TOPICS = [
 const dayOfYear = Math.floor((Date.now() - Date.parse(new Date().getFullYear() + '-01-01')) / 864e5)
 const topic = TOPICS[dayOfYear % TOPICS.length]
 
+// Ниши, которые не используем в контенте (не вдохновляют публику как «лицо»).
+const BLOCKED_CODES = new Set(['Milk formula'])
+
 // ── Реальные факты из радара (заземляют инсайт, чтобы не выдумывать) ──────────
 async function buildBrief() {
   const dates = await sb('niche_snapshots?select=snapshot_date&order=snapshot_date.desc&limit=400')
@@ -75,7 +78,8 @@ async function buildBrief() {
   if (!d0) return { brief: 'Данных радара пока нет.', facts: [] }
 
   const cols = 'code,title,root,demand_median,listings,price_median,potential_floor,entry,opportunity,tier'
-  const today = await sb(`niche_snapshots?select=${cols}&snapshot_date=eq.${d0}&order=opportunity.desc`)
+  const raw = await sb(`niche_snapshots?select=${cols}&snapshot_date=eq.${d0}&order=opportunity.desc`)
+  const today = raw.filter((n) => !BLOCKED_CODES.has(n.code))
   const prevRows = d1 ? await sb(`niche_snapshots?select=code,demand_median,listings&snapshot_date=eq.${d1}`) : []
   const prev = new Map(prevRows.map((r) => [r.code, r]))
 
