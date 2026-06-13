@@ -57,3 +57,6 @@ scripts/niche-radar/last-run.json
 
 # дашборд генерится локально из живых данных
 scripts/metrics/dashboard.html
+
+# черновики контент-движка
+scripts/content/out/
