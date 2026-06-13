@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Демпинг-радар: проверка цен отслеживаемых товаров каждые ~3 часа → алерты в
+  Telegram при падении цены / обходе селлера. KZ-IP обязателен (Kaspi), поэтому
+  крон живёт на Mac. StartInterval срабатывает по истечении интервала при бодрствовании.
+
+  Установка:  cp scripts/niche-radar/com.tabys.demping.plist ~/Library/LaunchAgents/
+              launchctl load ~/Library/LaunchAgents/com.tabys.demping.plist
+  Проверка:   launchctl list | grep tabys
+  Логи:       /tmp/demping.log  /tmp/demping.err
+  Снять:      launchctl unload ~/Library/LaunchAgents/com.tabys.demping.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tabys.demping</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/kobestamerlan/Documents/B2B TG/scripts/niche-radar/kaspi-demping.mjs</string>
+  </array>
+
+  <!-- каждые 3 часа -->
+  <key>StartInterval</key>
+  <integer>10800</integer>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/demping.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/demping.err</string>
+</dict>
+</plist>
