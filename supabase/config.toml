@@ -400,6 +400,9 @@ verify_jwt = false
 [functions.fx-update]
 verify_jwt = false
 
+[functions.content]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
