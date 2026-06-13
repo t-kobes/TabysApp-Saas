@@ -73,12 +73,14 @@ const within = (iso, n) => Date.now() - Date.parse(iso) <= n * 864e5
 
 // ── сбор данных ───────────────────────────────────────────────────────────────
 console.log('Собираю метрики из Supabase…')
-const [users, calcs, interest, botAll, snapDates] = await Promise.all([
+const [users, calcs, interest, botAll, snapDates, profiles, tracked] = await Promise.all([
   q('users?select=tg_id,tg_username,name,created_at&order=created_at.asc'),
   q('margin_calcs?select=telegram_id,category,kaspi_profit,wb_profit,kaspi_roi,wb_roi,created_at'),
   q('interest?select=telegram_id,service_id,created_at'),
   q(`processed_updates?select=created_at&created_at=gte.${daysAgoISO(DAYS)}`, { count: true }),
   q('niche_snapshots?select=snapshot_date'),
+  q('seller_profile?select=marketplaces,city,scale'),
+  q('tracked_products?select=telegram_id', { count: true }),
 ])
 
 // ── вычисления ────────────────────────────────────────────────────────────────
@@ -145,6 +147,17 @@ for (const c of C) {
 }
 const topCats = [...catCount].map(([label, value]) => ({ label, value }))
   .sort((a, b) => b.value - a.value).slice(0, 8)
+
+// профиль селлеров (сегментация Wave 1)
+const MP_LABEL = { kaspi: 'Kaspi', wb: 'Wildberries', ozon: 'Ozon', none: 'Ещё не продаёт' }
+const mpCount = new Map()
+const scaleCount = new Map()
+for (const p of profiles.rows) {
+  for (const m of p.marketplaces || []) mpCount.set(m, (mpCount.get(m) ?? 0) + 1)
+  if (p.scale) scaleCount.set(p.scale, (scaleCount.get(p.scale) ?? 0) + 1)
+}
+const mpBars = [...mpCount].map(([k, v]) => ({ label: MP_LABEL[k] ?? k, value: v })).sort((a, b) => b.value - a.value)
+const scaleBars = [...scaleCount].map(([k, v]) => ({ label: k + ' зак/день', value: v })).sort((a, b) => b.value - a.value)
 
 // датасет-актив (радар)
 const snapTotal = snapDates.total
@@ -286,6 +299,17 @@ const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
       <span><span class="dot" style="background:#cbd0d6"></span>Поровну ${tie}</span>
     </div>
     <p class="sub" style="margin-top:10px">Онбординг: имя заполнено у ${namedUsers} из ${U.length}</p>
+  </div>
+</div>
+
+<div class="grid two" style="margin-bottom:14px">
+  <div class="card"><h2>Профиль селлеров <span class="sub">${profiles.rows.length} заполнили</span></h2>
+    ${mpBars.length ? hbars(mpBars, '#ef3124') : '<p class="empty">Пока никто не заполнил анкету</p>'}
+    ${scaleBars.length ? `<div style="margin-top:10px">${hbars(scaleBars, '#2563eb')}</div>` : ''}
+  </div>
+  <div class="card"><h2>Демпинг-радар</h2>
+    <div class="kpi-v" style="color:#db2777">${tracked.total}</div>
+    <p class="sub" style="margin-top:2px">товаров на слежении за ценой</p>
   </div>
 </div>
 
