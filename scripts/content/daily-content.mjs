@@ -113,8 +113,27 @@ async function buildBrief() {
 const SYSTEM = `Ты — контент-стратег проекта «Табыс» — это приложение для продавцов маркетплейсов Казахстана (Kaspi, Wildberries): считает маржу, находит прибыльные ниши (живые данные Kaspi), следит за демпингом конкурентов, делает SEO-карточки и считает налоги.
 Пишешь ЧЕРНОВИКИ постов на русском для Telegram-канала и LinkedIn. Тон — эксперт-практик, по-деловому, без воды, без хэштег-спама, без кликбейта. Цель контента — давать пользу селлерам, чтобы они сами тянулись к продукту (не «купите», а «вот полезное»).`
 
-async function generate(brief) {
-  const prompt = `Сделай контент-пакет на сегодня. Дай РОВНО 4 блока, каждый — готовый черновик поста, разделяй блоки строкой «———».
+async function gemini(prompt, temp = 0.9) {
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GK}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: temp },
+      }),
+    },
+  )
+  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`)
+  const data = await res.json()
+  return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+}
+
+// Длинные блоки — для TG-канала и LinkedIn.
+async function generateLong(brief) {
+  return gemini(`Сделай 3 блока, каждый — готовый черновик поста, разделяй блоки строкой «———».
 
 [1. ИНСАЙТ ПО ДАННЫМ]
 Короткий пост на основе РЕАЛЬНЫХ цифр радара ниш ниже. Возьми 1–2 самых интересных факта, объясни, что это значит для селлера. Не выдумывай числа, бери только из данных.
@@ -124,49 +143,65 @@ ${brief}
 [2. ОБРАЗОВАТЕЛЬНЫЙ ПОСТ]
 Полезный пост по теме: «${topic}». Конкретно, с примером, чтобы новичок понял. Без привязки к продукту.
 
-[3. ХУК / ВОВЛЕЧЕНИЕ]
-Короткий пост-вопрос или развенчание мифа по теме маркетплейсов KZ — чтобы люди отвечали в комментариях. 2–4 предложения.
-
-[4. ПРОДУКТОВЫЙ УГОЛ]
-Мягкий пост, где польза переходит в ненавязчивое упоминание возможностей Табыса (одной из фич, уместной сегодня). Без «купите/подключите», по-человечески.`
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${GK}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.9 },
-      }),
-    },
-  )
-  if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`)
-  const data = await res.json()
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || ''
+[3. ПРОДУКТОВЫЙ УГОЛ]
+Мягкий пост, где польза переходит в ненавязчивое упоминание возможностей Табыса (одной фичи, уместной сегодня). Без «купите/подключите», по-человечески.`)
 }
 
-// ── Отправка в Telegram (с разбивкой на части ≤4096) ─────────────────────────
+// Хуки для Threads — батч коротких постов на вечер (постит 2–4/день).
+async function generateHooks(brief) {
+  const raw = await gemini(
+    `Сделай 5 коротких постов для THREADS. Аккаунт — личный, от основателя, который глубоко в теме продаж на Kaspi и Wildberries в Казахстане.
+
+Threads любит ЖИВОЙ контент: личные мысли, инсайты, провокационные вопросы, короткие списки, неочевидные факты. НЕ вылизанную рекламу.
+
+Правила каждого поста:
+- Очень коротко: 1–4 строки. ПЕРВАЯ строка — крючок, который останавливает скролл.
+- Живой голос от первого лица, как пишет реальный человек, а не бренд. Можно резко, честно, с характером, с эмоцией.
+- Без хэштегов, без «подпишись/купи», без ссылок. Цель — зацепить и вызвать желание ответить в комментах или зайти в профиль.
+- Большинство постов должны провоцировать ответ (вопрос, спорное утверждение).
+
+Разные форматы — по одному на пост:
+1) Провокационный вопрос селлерам.
+2) Контрарное мнение или развенчание мифа о маркетплейсах.
+3) Короткий список/подборка (3 пункта) — польза.
+4) Личный инсайт или мини-история «я заметил, что…».
+5) Неожиданный факт из реальных данных Kaspi ниже (бери только эти числа).
+
+Данные Kaspi на сегодня:
+${brief}
+
+Раздели 5 постов строкой ровно из трёх тильд: ~~~
+Без нумерации и заголовков — только тексты постов.`,
+    1.0,
+  )
+  return raw
+    .split(/\n?~~~+\n?/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 10)
+}
+
+// ── Отправка в Telegram ──────────────────────────────────────────────────────
+async function sendOne(text) {
+  if (NO_SEND || !BOT || !FOUNDER) return
+  await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: FOUNDER, text, disable_web_page_preview: true }),
+  }).catch((e) => console.log('  TG fail:', e.message))
+}
+
+// Длинный текст — бьём на части ≤4096 по границам блоков.
 async function sendTg(text) {
   if (NO_SEND || !BOT || !FOUNDER) return
-  const chunks = []
   let rest = text
   while (rest.length > 3800) {
     let cut = rest.lastIndexOf('\n———', 3800)
     if (cut < 1000) cut = rest.lastIndexOf('\n', 3800)
     if (cut < 1) cut = 3800
-    chunks.push(rest.slice(0, cut))
+    await sendOne(rest.slice(0, cut))
     rest = rest.slice(cut)
   }
-  chunks.push(rest)
-  for (const c of chunks) {
-    await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: FOUNDER, text: c, disable_web_page_preview: true }),
-    }).catch((e) => console.log('  TG fail:', e.message))
-  }
+  await sendOne(rest)
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -175,12 +210,13 @@ async function main() {
   const { brief } = await buildBrief()
   console.log(`Тема дня: ${topic}`)
   console.log('Генерирую контент (Gemini)…')
-  const body = await generate(brief)
-  if (!body) throw new Error('Gemini вернул пусто')
+  const [long, hooks] = await Promise.all([generateLong(brief), generateHooks(brief)])
+  if (!long && !hooks.length) throw new Error('Gemini вернул пусто')
 
   const date = new Date().toISOString().slice(0, 10)
   const header = `📅 Контент-пакет Табыс · ${new Date().toLocaleDateString('ru-RU')}\nТема дня: ${topic}\n${'═'.repeat(24)}\n\n`
-  const full = header + body
+  const hooksMd = hooks.map((h, i) => `${i + 1}.\n${h}`).join('\n\n———\n\n')
+  const full = `${header}${long}\n\n${'═'.repeat(24)}\n🧵 ХУКИ ДЛЯ THREADS (${hooks.length})\n${'═'.repeat(24)}\n\n${hooksMd}\n`
 
   const outDir = join(__dirname, 'out')
   mkdirSync(outDir, { recursive: true })
@@ -189,8 +225,14 @@ async function main() {
   console.log(`\n${full}\n`)
   console.log(`Сохранено → ${outPath}`)
 
-  await sendTg(full)
-  console.log(NO_SEND ? '(отправка пропущена: --no-send)' : `✓ Отправлено в Telegram founder'у (${FOUNDER})`)
+  // Длинная часть (TG-канал/LinkedIn) — одним потоком; хуки — каждый отдельным
+  // сообщением, чтобы вечером копировать в один тап под Threads.
+  await sendTg(header + long)
+  if (!NO_SEND && hooks.length) {
+    await sendOne(`🧵 Хуки для Threads на вечер (${hooks.length}) — постишь по 2–4, копируй по одному:`)
+    for (const h of hooks) await sendOne(h)
+  }
+  console.log(NO_SEND ? '(отправка пропущена: --no-send)' : `✓ Отправлено founder'у (${FOUNDER}): пакет + ${hooks.length} хуков`)
 }
 
 main().catch((e) => {
