@@ -456,4 +456,9 @@ function printDetail(r) {
   } else {
     console.log('');
   }
-})();
+})().catch((e) => {
+  // Сетевой сбой (Mac офлайн в момент крона) — не валим launchd крашем.
+  const offline = /ENOTFOUND|fetch failed|ETIMEDOUT|EAI_AGAIN/.test(String(e));
+  console.error(offline ? `Сеть недоступна (${e.message}) — пропускаю прогон.` : e);
+  process.exit(0);
+});

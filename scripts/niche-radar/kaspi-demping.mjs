@@ -94,12 +94,13 @@ async function alert(chatId, text) {
 }
 
 // ── Главное ───────────────────────────────────────────────────────────────────
+async function main() {
 const tracked = await sb(
   'tracked_products?select=id,telegram_id,sku,title,my_price,last_min_price,last_min_merchant,notify',
 )
 if (!tracked.length) {
   console.log('Нет отслеживаемых товаров.')
-  process.exit(0)
+  return
 }
 
 // группируем по SKU — один запрос офферов на товар, даже если следят несколько
@@ -184,4 +185,12 @@ for (const [sku, rows] of bySku) {
   await sleep(300)
 }
 
-console.log(`Готово. Обновлено товаров: ${bySku.size}, алертов: ${alerts}.`)
+  console.log(`Готово. Обновлено товаров: ${bySku.size}, алертов: ${alerts}.`)
+}
+
+main().catch((e) => {
+  // Сетевой сбой (Mac офлайн) — не валим launchd крашем, попробуем в след. раз.
+  const offline = /ENOTFOUND|fetch failed|ETIMEDOUT|EAI_AGAIN/.test(String(e))
+  console.error(offline ? `Сеть недоступна (${e.message}) — пропускаю прогон.` : e)
+  process.exit(0)
+})
