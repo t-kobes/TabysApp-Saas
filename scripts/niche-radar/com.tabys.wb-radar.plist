@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Ежедневный снапшот радара ниш Wildberries → Supabase niche_snapshots (platform='wb').
+  Локально (через curl): WB режет Node/Deno-fetch по TLS-отпечатку, curl проходит,
+  поэтому крон живёт на Mac, как Kaspi (KZ-IP при этом не нужен).
+
+  Установка:  cp scripts/niche-radar/com.tabys.wb-radar.plist ~/Library/LaunchAgents/
+              launchctl load ~/Library/LaunchAgents/com.tabys.wb-radar.plist
+  Логи:       /tmp/wb-radar.log  /tmp/wb-radar.err
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tabys.wb-radar</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/kobestamerlan/Documents/B2B TG/scripts/niche-radar/wb-radar.mjs</string>
+    <string>--top</string>
+    <string>200</string>
+    <string>--push</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key><integer>10</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/tmp/wb-radar.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/wb-radar.err</string>
+</dict>
+</plist>
