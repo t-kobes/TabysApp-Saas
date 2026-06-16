@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- WB-демпинг: проверка цен карточек-конкурентов каждые ~3ч → алерты в Telegram.
+     Локально через curl (WB режет fetch по TLS). Установка как у демпинга Kaspi. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.tabys.wb-demping</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/kobestamerlan/Documents/B2B TG/scripts/niche-radar/wb-demping.mjs</string>
+  </array>
+  <key>StartInterval</key><integer>10800</integer>
+  <key>StandardOutPath</key><string>/tmp/wb-demping.log</string>
+  <key>StandardErrorPath</key><string>/tmp/wb-demping.err</string>
+</dict>
+</plist>
