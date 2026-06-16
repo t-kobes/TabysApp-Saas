@@ -60,3 +60,5 @@ scripts/metrics/dashboard.html
 
 # черновики контент-движка
 scripts/content/out/
+
+scripts/niche-radar/wb-last-run.json
