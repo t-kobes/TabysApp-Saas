@@ -73,19 +73,21 @@ const TOPICS = [
   'как посчитать, сколько реально зарабатывает товар по числу отзывов',
 ]
 
-// Ниши, которые не используем в контенте (не вдохновляют публику как «лицо»).
+// Ниши, которые не используем в контенте (не «лицо» продукта / деликатные).
 const BLOCKED_CODES = new Set<string>(['Milk formula'])
+const BLOCKED_ROOTS = new Set<string>(['Товары для взрослых'])
 
 // ── Реальные факты из радара ─────────────────────────────────────────────────
 async function buildBrief(): Promise<string> {
-  const dates = await sb('niche_snapshots?select=snapshot_date&order=snapshot_date.desc&limit=400')
+  // Контент привязан к Kaspi (основной рынок); WB-данные сюда не подмешиваем.
+  const dates = await sb('niche_snapshots?select=snapshot_date&platform=eq.kaspi&order=snapshot_date.desc&limit=400')
   const uniq = [...new Set(dates.map((r: any) => r.snapshot_date))].sort().reverse()
   const [d0, d1] = uniq as string[]
   if (!d0) return 'Данных радара пока нет.'
-  const cols = 'code,title,demand_median,listings,price_median,potential_floor,entry'
-  const raw = await sb(`niche_snapshots?select=${cols}&snapshot_date=eq.${d0}&order=opportunity.desc`)
-  const today = raw.filter((n: any) => !BLOCKED_CODES.has(n.code))
-  const prevRows = d1 ? await sb(`niche_snapshots?select=code,demand_median&snapshot_date=eq.${d1}`) : []
+  const cols = 'code,title,root,demand_median,listings,price_median,potential_floor,entry'
+  const raw = await sb(`niche_snapshots?select=${cols}&platform=eq.kaspi&snapshot_date=eq.${d0}&order=opportunity.desc`)
+  const today = raw.filter((n: any) => !BLOCKED_CODES.has(n.code) && !BLOCKED_ROOTS.has(n.root))
+  const prevRows = d1 ? await sb(`niche_snapshots?select=code,demand_median&platform=eq.kaspi&snapshot_date=eq.${d1}`) : []
   const prev = new Map(prevRows.map((r: any) => [r.code, r.demand_median]))
 
   const f: string[] = []

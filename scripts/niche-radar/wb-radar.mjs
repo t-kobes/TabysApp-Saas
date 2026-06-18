@@ -49,6 +49,9 @@ async function getJSON(url) {
   }
 }
 
+// Деликатные/18+ ветки — не собираем вовсе (не «лицо» продукта).
+const SKIP_ROOTS = new Set(['Товары для взрослых'])
+
 // ── Дерево WB → листовые категории (shard + query cat=) ──────────────────────
 async function fetchNiches() {
   const menu = await getJSON('https://static-basket-01.wbbasket.ru/vol0/data/main-menu-ru-ru-v3.json')
@@ -56,6 +59,7 @@ async function fetchNiches() {
   const walk = (n, path, root) => {
     const ch = n.childs || []
     const name = n.name
+    if (SKIP_ROOTS.has(root)) return
     if (n.shard && n.shard !== 'c2c' && /(?:^|&|\?|;)cat=\d+/.test(n.query || '') && !ch.length) {
       const cat = (n.query.match(/cat=(\d+)/) || [])[1]
       leaves.push({ code: cat, title: name, root: root || name, path: [...path, name].join(' › '), shard: n.shard, query: n.query })

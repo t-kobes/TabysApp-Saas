@@ -67,20 +67,22 @@ const TOPICS = [
 const dayOfYear = Math.floor((Date.now() - Date.parse(new Date().getFullYear() + '-01-01')) / 864e5)
 const topic = TOPICS[dayOfYear % TOPICS.length]
 
-// Ниши, которые не используем в контенте (не вдохновляют публику как «лицо»).
+// Ниши, которые не используем в контенте (не «лицо» продукта / деликатные).
 const BLOCKED_CODES = new Set(['Milk formula'])
+const BLOCKED_ROOTS = new Set(['Товары для взрослых'])
 
 // ── Реальные факты из радара (заземляют инсайт, чтобы не выдумывать) ──────────
 async function buildBrief() {
-  const dates = await sb('niche_snapshots?select=snapshot_date&order=snapshot_date.desc&limit=400')
+  // Контент привязан к Kaspi (основной рынок); WB-данные не подмешиваем.
+  const dates = await sb('niche_snapshots?select=snapshot_date&platform=eq.kaspi&order=snapshot_date.desc&limit=400')
   const uniq = [...new Set(dates.map((r) => r.snapshot_date))].sort().reverse()
   const [d0, d1] = uniq
   if (!d0) return { brief: 'Данных радара пока нет.', facts: [] }
 
   const cols = 'code,title,root,demand_median,listings,price_median,potential_floor,entry,opportunity,tier'
-  const raw = await sb(`niche_snapshots?select=${cols}&snapshot_date=eq.${d0}&order=opportunity.desc`)
-  const today = raw.filter((n) => !BLOCKED_CODES.has(n.code))
-  const prevRows = d1 ? await sb(`niche_snapshots?select=code,demand_median,listings&snapshot_date=eq.${d1}`) : []
+  const raw = await sb(`niche_snapshots?select=${cols}&platform=eq.kaspi&snapshot_date=eq.${d0}&order=opportunity.desc`)
+  const today = raw.filter((n) => !BLOCKED_CODES.has(n.code) && !BLOCKED_ROOTS.has(n.root))
+  const prevRows = d1 ? await sb(`niche_snapshots?select=code,demand_median,listings&platform=eq.kaspi&snapshot_date=eq.${d1}`) : []
   const prev = new Map(prevRows.map((r) => [r.code, r]))
 
   const facts = []
@@ -244,3 +246,4 @@ main().catch((e) => {
   console.error(offline ? `Сеть недоступна — пропуск.` : e)
   process.exit(0)
 })
+
