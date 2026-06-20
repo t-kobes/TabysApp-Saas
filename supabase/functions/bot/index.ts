@@ -62,6 +62,14 @@ const PAIN_REPLY: Record<string, string> = {
     'Радар ниш уже работает 📡\nЖивые данные Kaspi: где есть спрос, мало конкурентов и какой вход — лёгкий или тяжёлый. Внутри ниши — топ-товары и потенциал оборота. Обновляется ежедневно. Открывай 👇',
 }
 
+// Сравнение секрета вебхука за постоянное время (timing side-channel).
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
 async function tg(method: string, payload: unknown): Promise<void> {
   await fetch(`${API}/${method}`, {
     method: 'POST',
@@ -176,7 +184,7 @@ async function claimUpdate(updateId: number): Promise<boolean> {
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.headers.get('x-telegram-bot-api-secret-token') !== WEBHOOK_SECRET) {
+  if (!safeEqual(req.headers.get('x-telegram-bot-api-secret-token') ?? '', WEBHOOK_SECRET)) {
     return new Response('forbidden', { status: 401 })
   }
 

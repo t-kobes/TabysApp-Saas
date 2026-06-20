@@ -46,10 +46,17 @@ Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
   try {
-    const { name, attributes, keywords, platform } =
-      ((await req.json().catch(() => ({}))) as SeoInput) ?? {}
+    const body = ((await req.json().catch(() => ({}))) as SeoInput) ?? {}
 
-    if (!name || !name.trim()) return json({ error: 'name required' }, 400)
+    if (!body.name || !body.name.trim()) return json({ error: 'name required' }, 400)
+
+    // Ограничиваем длину входа: карточка товара не бывает огромной, а без лимита
+    // авторизованный юзер мог бы гнать гигантские промпты и жечь бюджет Gemini.
+    const cap = (s: string | undefined, n: number) => (s ?? '').slice(0, n)
+    const name = cap(body.name, 200)
+    const attributes = cap(body.attributes, 1000)
+    const keywords = cap(body.keywords, 500)
+    const platform = cap(body.platform, 30)
 
     const userPrompt = [
       `Площадка: ${platform || 'Kaspi'}`,
@@ -74,6 +81,7 @@ Deno.serve(async (req: Request) => {
       return json({ error: 'bad model output' }, 502)
     }
   } catch (e) {
-    return json({ error: String(e) }, 500)
+    console.error('seo error:', e)
+    return json({ error: 'Internal error' }, 500)
   }
 })

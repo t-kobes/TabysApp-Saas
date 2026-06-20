@@ -56,6 +56,15 @@ function toHex(bytes: Uint8Array): string {
     .join('')
 }
 
+// Сравнение за постоянное время — чтобы по времени ответа нельзя было подбирать
+// подпись побайтно (timing side-channel). Для хэшей фикс. длины утечка длины не важна.
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
 /**
  * Проверяет подпись initData по спецификации Telegram WebApp.
  * secret_key = HMAC_SHA256(key="WebAppData", msg=bot_token)
@@ -83,7 +92,7 @@ async function verifyInitData(
     BOT_TOKEN,
   )
   const computed = toHex(await hmac(secretKey, dataCheckString))
-  if (computed !== hash) return null
+  if (!safeEqual(computed, hash)) return null
 
   // Защита от replay: initData не старше 24 часов.
   const authDate = Number(params.get('auth_date') ?? '0')
@@ -167,6 +176,8 @@ Deno.serve(async (req: Request) => {
 
     return json({ token, user }, 200)
   } catch (e) {
-    return json({ error: String(e) }, 500)
+    // Детали ошибки — только в логи сервера, клиенту общий текст (без утечки внутренностей).
+    console.error('tg-auth error:', e)
+    return json({ error: 'Internal error' }, 500)
   }
 })

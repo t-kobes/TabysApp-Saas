@@ -84,6 +84,8 @@ async function main() {
 
   let alerts = 0
   for (const [sku, rows] of bySku) {
+    // nmId WB — только цифры. Нечисловой SKU (вставленный напрямую под JWT) в curl-URL не пускаем.
+    if (!/^\d{4,}$/.test(String(sku))) { console.log(`  ${sku}: нечисловой SKU — пропуск`); continue }
     let card
     try { card = await fetchCard(sku) } catch (e) { console.log(`  ${sku}: ошибка (${e.message}) — пропуск`); await sleep(300); continue }
     if (card === null) { console.log(`  ${sku}: карточка недоступна — пропуск`); await sleep(300); continue }

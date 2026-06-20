@@ -113,6 +113,12 @@ console.log(`Проверяю ${bySku.size} товаров (${tracked.length} п
 
 let alerts = 0
 for (const [sku, rows] of bySku) {
+  // SKU кладёт пользователь (через TMA — числовой; но строку можно вставить и
+  // напрямую под своим JWT). В URL пускаем только цифры — без сюрпризов в запросе.
+  if (!/^\d{4,}$/.test(String(sku))) {
+    console.log(`  ${sku}: нечисловой SKU — пропуск`)
+    continue
+  }
   let o
   try {
     o = await fetchOffers(sku)
