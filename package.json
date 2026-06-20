@@ -11,6 +11,7 @@
     "demping:wb": "node scripts/niche-radar/wb-demping.mjs",
     "content": "node scripts/content/daily-content.mjs --force",
     "dashboard": "node scripts/metrics/dashboard.mjs",
-    "menu-button": "node scripts/set-menu-button.mjs"
+    "menu-button": "node scripts/set-menu-button.mjs",
+    "test": "node --test"
   }
 }

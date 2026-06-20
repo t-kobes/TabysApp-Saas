@@ -16,6 +16,14 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  logn,
+  makeNorm,
+  opportunityScore,
+  difficultyScore,
+  entryFromDifficulty,
+  tierForIndex,
+} from './scoring.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..', '..');
@@ -275,40 +283,33 @@ async function probeNiche(niche, pages = 1) {
 // ── Скоринг (относительный по партии; лог-нормализация) ───────────────────────
 function score(rows, rates) {
   const ok = rows.filter((r) => r.ok && r.listings > 0);
-  const logn = (x) => Math.log10((x || 0) + 1);
-  const range = (xs) => {
-    const min = Math.min(...xs), max = Math.max(...xs);
-    return (v) => (max === min ? 0.5 : (v - min) / (max - min));
-  };
-  const nRev = range(ok.map((r) => logn(r.demandMedian)));
-  const nPop = range(ok.map((r) => logn(r.kaspiPopularity)));
-  const nComp = range(ok.map((r) => logn(r.listings)));
-  const nPrice = range(ok.map((r) => logn(r.priceMedian)));
+  const nRev = makeNorm(ok.map((r) => logn(r.demandMedian)));
+  const nPop = makeNorm(ok.map((r) => logn(r.kaspiPopularity)));
+  const nComp = makeNorm(ok.map((r) => logn(r.listings)));
+  const nPrice = makeNorm(ok.map((r) => logn(r.priceMedian)));
 
   for (const r of ok) {
-    // Спрос = отзывы лидеров (продажи) + собственная популярность категории у Kaspi
-    const demand = 0.7 * nRev(logn(r.demandMedian)) + 0.3 * nPop(logn(r.kaspiPopularity));
+    const rev = nRev(logn(r.demandMedian)); // нормированные отзывы лидеров (продажи)
+    // Спрос = отзывы лидеров + собственная популярность категории у Kaspi
+    const demand = 0.7 * rev + 0.3 * nPop(logn(r.kaspiPopularity));
     const comp = nComp(logn(r.listings));
     const price = nPrice(logn(r.priceMedian));
-    r.opportunity = Math.round((0.5 * demand + 0.35 * (1 - comp) + 0.15 * price) * 100);
-    // Сложность входа: насыщенность + укоренённость лидеров + концентрация
-    // + капитал на вход − лёгкость, если новички уже пробиваются в топ.
-    r.difficulty = Math.round(
-      (0.30 * comp +
-        0.25 * nRev(logn(r.demandMedian)) +
-        0.20 * r.concentration +
-        0.10 * price +
-        0.15 * (1 - r.freshShare)) * 100,
-    );
-    r.entry = r.difficulty < 40 ? 'лёгкий' : r.difficulty < 65 ? 'средний' : 'тяжёлый';
+    r.opportunity = opportunityScore({ demand, comp, price });
+    r.difficulty = difficultyScore({
+      comp,
+      rev,
+      price,
+      concentration: r.concentration,
+      freshShare: r.freshShare,
+    });
+    r.entry = entryFromDifficulty(r.difficulty);
     r.commissionPct = rates[ROOT_TO_RATE_CATEGORY[r.root]] ?? DEFAULT_RATE;
     r.marginPerSale = Math.round(r.priceMedian * (1 - r.commissionPct / 100)); // до себестоимости/карго
   }
   ok.sort((a, b) => b.opportunity - a.opportunity);
   // Скор относительный → бейджи перцентильные: топ-20% партии = hot, низ-20% = cold.
   ok.forEach((r, i) => {
-    const pct = i / ok.length;
-    r.tier = pct < 0.2 ? 'hot' : pct < 0.8 ? 'mid' : 'cold';
+    r.tier = tierForIndex(i, ok.length);
   });
   return ok;
 }

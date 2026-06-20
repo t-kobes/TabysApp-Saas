@@ -9,6 +9,14 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import {
+  logn,
+  makeNorm,
+  opportunityScore,
+  difficultyScore,
+  entryFromDifficulty,
+  tierForIndex,
+} from './scoring.mjs'
 const execFileP = promisify(execFile)
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -116,24 +124,22 @@ async function probeNiche(n) {
 // ── Скоринг (относительный по партии) ────────────────────────────────────────
 function score(rows) {
   const ok = rows.filter((r) => r.ok && r.listings > 0)
-  const logn = (x) => Math.log10((x || 0) + 1)
-  const range = (xs) => { const mn = Math.min(...xs), mx = Math.max(...xs); return (v) => (mx === mn ? 0.5 : (v - mn) / (mx - mn)) }
-  const nRev = range(ok.map((r) => logn(r.demandMedian)))
-  const nComp = range(ok.map((r) => logn(r.listings)))
-  const nPrice = range(ok.map((r) => logn(r.priceMedian)))
+  const nRev = makeNorm(ok.map((r) => logn(r.demandMedian)))
+  const nComp = makeNorm(ok.map((r) => logn(r.listings)))
+  const nPrice = makeNorm(ok.map((r) => logn(r.priceMedian)))
   for (const r of ok) {
     const demand = nRev(logn(r.demandMedian))
     const comp = nComp(logn(r.listings))
     const price = nPrice(logn(r.priceMedian))
-    r.opportunity = Math.round((0.5 * demand + 0.35 * (1 - comp) + 0.15 * price) * 100)
-    // freshShare у WB нет → нейтральные 0.5 в формуле сложности
-    r.difficulty = Math.round((0.30 * comp + 0.25 * demand + 0.20 * r.concentration + 0.10 * price + 0.15 * 0.5) * 100)
-    r.entry = r.difficulty < 40 ? 'лёгкий' : r.difficulty < 65 ? 'средний' : 'тяжёлый'
+    r.opportunity = opportunityScore({ demand, comp, price })
+    // freshShare у WB нет → передаём null, helper подставит нейтральные 0.5
+    r.difficulty = difficultyScore({ comp, rev: demand, price, concentration: r.concentration, freshShare: null })
+    r.entry = entryFromDifficulty(r.difficulty)
     r.commissionPct = WB_COMMISSION
     r.marginPerSale = Math.round(r.priceMedian * (1 - WB_COMMISSION / 100))
   }
   ok.sort((a, b) => b.opportunity - a.opportunity)
-  ok.forEach((r, i) => { const p = i / ok.length; r.tier = p < 0.2 ? 'hot' : p < 0.8 ? 'mid' : 'cold' })
+  ok.forEach((r, i) => { r.tier = tierForIndex(i, ok.length) })
   return ok
 }
 
