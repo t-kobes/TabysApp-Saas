@@ -62,3 +62,5 @@ scripts/metrics/dashboard.html
 scripts/content/out/
 
 scripts/niche-radar/wb-last-run.json
+
+# внешний клон репозитория скиллов (не часть проекта)
