@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Кабинет продавца: синк каталогов привязанных магазинов Kaspi каждый час →
+  merchant_products + автотрекинг демпинга. KZ-IP обязателен (Kaspi), поэтому
+  крон живёт на Mac. Час — чтобы кабинет наполнился скоро после привязки.
+
+  Установка:  cp scripts/niche-radar/com.tabys.shop-sync.plist ~/Library/LaunchAgents/
+              launchctl load ~/Library/LaunchAgents/com.tabys.shop-sync.plist
+  Проверка:   launchctl list | grep tabys
+  Логи:       /tmp/shop-sync.log  /tmp/shop-sync.err
+  Снять:      launchctl unload ~/Library/LaunchAgents/com.tabys.shop-sync.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.tabys.shop-sync</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/node</string>
+    <string>/Users/kobestamerlan/Documents/B2B TG/scripts/niche-radar/kaspi-shop-sync.mjs</string>
+  </array>
+
+  <!-- каждый час -->
+  <key>StartInterval</key>
+  <integer>3600</integer>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/shop-sync.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/shop-sync.err</string>
+</dict>
+</plist>
