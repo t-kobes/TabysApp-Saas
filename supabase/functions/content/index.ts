@@ -183,6 +183,47 @@ async function sendOne(text: string) {
   })
 }
 
+async function sendHookWithApproval(hook: string): Promise<void> {
+  // Сохраняем черновик в БД → получаем ID → шлём с кнопками.
+  const rows = await sb('threads_posts', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ draft_text: hook, status: 'pending' }),
+  })
+  const id: string = rows[0].id
+
+  const kb = {
+    inline_keyboard: [[
+      { text: '✅ Опубликовать', callback_data: `tp_ok:${id}` },
+      { text: '✏️ Свой', callback_data: `tp_edit:${id}` },
+      { text: '⏭ Пропустить', callback_data: `tp_skip:${id}` },
+    ]],
+  }
+  await retry(async () => {
+    const res = await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: FOUNDER,
+        text: `🧵 Threads черновик:\n\n${hook}`,
+        reply_markup: kb,
+        disable_web_page_preview: true,
+      }),
+    })
+    if (!res.ok) throw new Error(`TG ${res.status}`)
+    const data = await res.json()
+    // Сохраняем tg_message_id для потенциального редактирования.
+    const msgId: number | undefined = data?.result?.message_id
+    if (msgId) {
+      await sb(`threads_posts?id=eq.${id}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ tg_message_id: msgId }),
+      }).catch(() => {})
+    }
+  })
+}
+
 async function sendLong(text: string) {
   let rest = text
   while (rest.length > 3800) {
@@ -220,8 +261,8 @@ Deno.serve(async (req: Request) => {
     const header = `📅 Контент-пакет Табыс · ${new Date().toLocaleDateString('ru-RU')}\nТема дня: ${topic}\n${'═'.repeat(24)}\n\n`
     await sendLong(header + long)
     if (hooks.length) {
-      await sendOne(`🧵 Хуки для Threads на вечер (${hooks.length}) — постишь по 2–4, копируй по одному:`)
-      for (const h of hooks) await sendOne(h)
+      await sendOne(`🧵 ${hooks.length} черновиков для Threads — апруви каждый:`)
+      for (const h of hooks) await sendHookWithApproval(h)
     }
 
     await sb('content_log', {

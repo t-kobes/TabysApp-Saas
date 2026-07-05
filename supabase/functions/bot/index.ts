@@ -15,6 +15,9 @@ const WEBHOOK_SECRET = Deno.env.get('BOT_WEBHOOK_SECRET')!
 const TMA_URL = Deno.env.get('TMA_URL') ?? 'https://kaspi-seller-miniapp.vercel.app'
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const FOUNDER_ID = Number(Deno.env.get('FOUNDER_TG_ID') ?? '0')
+const THREADS_TOKEN = Deno.env.get('THREADS_ACCESS_TOKEN')!
+const THREADS_USER_ID = Deno.env.get('THREADS_USER_ID')!
 
 const API = `https://api.telegram.org/bot${BOT_TOKEN}`
 
@@ -121,6 +124,130 @@ function intro(name: string): string {
   ].join('\n')
 }
 
+// ════════════════ THREADS POSTING ════════════════════════════════════════════
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function sbPatch(path: string, body: unknown): Promise<void> {
+  await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    method: 'PATCH',
+    headers: {
+      apikey: SERVICE_ROLE,
+      Authorization: `Bearer ${SERVICE_ROLE}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify(body),
+  }).catch(() => {})
+}
+
+async function sbGet(path: string): Promise<any[]> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    headers: { apikey: SERVICE_ROLE, Authorization: `Bearer ${SERVICE_ROLE}` },
+  })
+  return res.ok ? res.json() : []
+}
+
+const THREADS_MAX = 500 // лимит символов поста Threads
+
+// Перевод ошибки Graph API в человекочитаемую причину (для основателя в TG).
+// Чтобы сообщение не врало: «токен» ≠ «лимит» ≠ «блок приложения в Meta».
+function threadsReason(resp: any): string {
+  const e = resp?.error ?? {}
+  const code = e.code
+  const msg: string = e.message ?? 'неизвестная ошибка'
+  if (code === 190) return 'токен Threads истёк/невалиден — обнови: node scripts/threads/refresh-token.mjs'
+  if (code === 200 || msg === 'API access blocked.')
+    return 'доступ приложения к Threads заблокирован в Meta — проверь дашборд (Live-режим / роли / верификация)'
+  if ([4, 17, 32, 613].includes(code)) return 'лимит запросов/постов Threads — попробуй позже'
+  return `${msg} (code ${code ?? '?'})`
+}
+
+// Публикация в Threads (2 шага + пауза ≥30с).
+// Возвращает null при успехе, иначе — причину для показа основателю.
+async function publishToThreads(postId: string, text: string): Promise<string | null> {
+  const body = text.slice(0, THREADS_MAX)
+
+  // Step 1: контейнер
+  const createRes = await fetch(`https://graph.threads.net/v1.0/${THREADS_USER_ID}/threads`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${THREADS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ media_type: 'TEXT', text: body }),
+  })
+  const created = await createRes.json().catch(() => ({}))
+  if (!created.id) {
+    console.error('[threads] контейнер не создан:', createRes.status, JSON.stringify(created))
+    await sbPatch(`threads_posts?id=eq.${postId}`, { status: 'failed' })
+    return threadsReason(created)
+  }
+
+  // Step 2: пауза (требование Threads — контейнер должен «осесть»)
+  await sleep(32000)
+
+  // Step 3: публикация
+  const pubRes = await fetch(`https://graph.threads.net/v1.0/${THREADS_USER_ID}/threads_publish`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${THREADS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ creation_id: created.id }),
+  })
+  const published = await pubRes.json().catch(() => ({}))
+  if (published.id) {
+    await sbPatch(`threads_posts?id=eq.${postId}`, {
+      status: 'posted',
+      threads_post_id: published.id,
+      posted_at: new Date().toISOString(),
+    })
+    return null
+  }
+  console.error('[threads] публикация не прошла:', pubRes.status, JSON.stringify(published))
+  await sbPatch(`threads_posts?id=eq.${postId}`, { status: 'failed' })
+  return threadsReason(published)
+}
+
+// Снять кнопки с сообщения апрува (защита от двойного клика + чистый UX).
+function stripButtons(chatId: number, messageId: number): Promise<void> {
+  return tg('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } })
+}
+
+async function handleThreadsApproval(
+  chatId: number,
+  messageId: number,
+  callbackId: string,
+  action: string,
+  postId: string,
+): Promise<void> {
+  await tg('answerCallbackQuery', { callback_query_id: callbackId })
+
+  if (action === 'tp_skip') {
+    await sbPatch(`threads_posts?id=eq.${postId}`, { status: 'skipped' })
+    await stripButtons(chatId, messageId)
+    await sendMessage(chatId, '⏭ Пропущено')
+    return
+  }
+
+  if (action === 'tp_edit') {
+    // Гасим любые прежние «editing» — активным остаётся только этот пост.
+    await sbPatch(`threads_posts?status=eq.editing`, { status: 'pending', editing_at: null })
+    await sbPatch(`threads_posts?id=eq.${postId}`, { status: 'editing', editing_at: new Date().toISOString() })
+    await stripButtons(chatId, messageId)
+    await sendMessage(chatId, '✏️ Пришли свой вариант текста следующим сообщением — опубликую его в Threads')
+    return
+  }
+
+  if (action === 'tp_ok') {
+    const rows = await sbGet(`threads_posts?id=eq.${postId}&select=draft_text,status`)
+    const row = rows[0]
+    if (!row?.draft_text) { await sendMessage(chatId, '❌ Черновик не найден'); return }
+    if (row.status === 'posted') { await sendMessage(chatId, 'Уже опубликован ранее'); return }
+    await stripButtons(chatId, messageId) // сразу снимаем кнопки → нельзя кликнуть дважды
+    await sendMessage(chatId, '⏳ Публикую в Threads (~35 сек)...')
+    const err = await publishToThreads(postId, row.draft_text)
+    await sendMessage(chatId, err ? `❌ Не удалось опубликовать: ${err}` : '✅ Опубликовано в Threads!')
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+
 // Сегментация: какую боль выбрал селлер → interest (PK гасит повторы; 409 = ок).
 function savePain(telegramId: number | undefined, pain: string): void {
   if (!telegramId) return
@@ -140,11 +267,21 @@ function savePain(telegramId: number | undefined, pain: string): void {
 async function processUpdate(update: Record<string, any>): Promise<void> {
   const cq = update.callback_query
   if (cq) {
-    await tg('answerCallbackQuery', { callback_query_id: cq.id })
     const chatId: number | undefined = cq.message?.chat?.id
-    const reply = PAIN_REPLY[cq.data as string]
+    const data: string = cq.data ?? ''
+
+    // Threads approval кнопки
+    const tpMatch = data.match(/^(tp_ok|tp_edit|tp_skip):(.+)$/)
+    if (tpMatch && chatId) {
+      const messageId: number = cq.message?.message_id ?? 0
+      await handleThreadsApproval(chatId, messageId, cq.id, tpMatch[1], tpMatch[2])
+      return
+    }
+
+    await tg('answerCallbackQuery', { callback_query_id: cq.id })
+    const reply = PAIN_REPLY[data]
     if (chatId && reply) {
-      savePain(cq.from?.id, cq.data as string)
+      savePain(cq.from?.id, data)
       await sendMessage(chatId, reply, OPEN_APP)
     }
     return
@@ -154,7 +291,27 @@ async function processUpdate(update: Record<string, any>): Promise<void> {
   const text: string | undefined = msg?.text
   if (msg && text) {
     const chatId = msg.chat.id
+    const fromId: number = msg.from?.id ?? 0
     const name = msg.from?.first_name ?? 'продавец'
+
+    // Основатель прислал кастомный текст для Threads — ТОЛЬКО если недавно (≤30 мин)
+    // нажал «Свой». Окно защищает: иначе любое обычное сообщение улетело бы в Threads.
+    if (fromId === FOUNDER_ID && !text.trim().startsWith('/')) {
+      const cutoff = new Date(Date.now() - 30 * 60_000).toISOString()
+      const editing = await sbGet(
+        `threads_posts?status=eq.editing&editing_at=gte.${cutoff}&order=editing_at.desc&limit=1`,
+      )
+      if (editing.length) {
+        const post = editing[0]
+        // Сразу выводим из editing → повторное сообщение уже не опубликуется.
+        await sbPatch(`threads_posts?id=eq.${post.id}`, { status: 'pending', editing_at: null })
+        await sendMessage(chatId, '⏳ Публикую в Threads (~35 сек)...')
+        const err = await publishToThreads(post.id, text.trim())
+        await sendMessage(chatId, err ? `❌ Не удалось опубликовать: ${err}` : '✅ Опубликовано в Threads!')
+        return
+      }
+    }
+
     if (text.trim().startsWith('/start')) {
       await sendMessage(chatId, intro(name), START_KB)
     } else {
