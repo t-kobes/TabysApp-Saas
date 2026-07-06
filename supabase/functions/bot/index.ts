@@ -149,6 +149,41 @@ async function sbGet(path: string): Promise<any[]> {
   return res.ok ? res.json() : []
 }
 
+// ════════════════ АТРИБУЦИЯ / БАЗА ЧАТОВ ════════════════════════════════════
+
+// Каждое сообщение фиксирует чат в bot_chats (база для рассылок), а payload
+// из deep-link /start <source> — источник трафика. Первое касание побеждает:
+// ignore-duplicates не перезаписывает source повторными /start (иначе платная
+// закупка украла бы органику и наоборот). last_seen обновляем всегда.
+async function touchChat(
+  tgId: number,
+  username: string | undefined,
+  firstName: string | undefined,
+  source: string | null,
+): Promise<void> {
+  if (!tgId) return
+  await fetch(`${SUPABASE_URL}/rest/v1/bot_chats`, {
+    method: 'POST',
+    headers: {
+      apikey: SERVICE_ROLE,
+      Authorization: `Bearer ${SERVICE_ROLE}`,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=ignore-duplicates,return=minimal',
+    },
+    body: JSON.stringify({
+      tg_id: tgId,
+      username: username ?? null,
+      first_name: firstName ?? null,
+      source,
+    }),
+  }).catch(() => {})
+  await sbPatch(`bot_chats?tg_id=eq.${tgId}`, {
+    last_seen: new Date().toISOString(),
+    username: username ?? null,
+    first_name: firstName ?? null,
+  })
+}
+
 const THREADS_MAX = 500 // лимит символов поста Threads
 
 // Перевод ошибки Graph API в человекочитаемую причину (для основателя в TG).
@@ -312,6 +347,11 @@ async function processUpdate(update: Record<string, any>): Promise<void> {
         return
       }
     }
+
+    // Атрибуция: /start promo_xxx из рекламной ссылки → source (первое касание).
+    // Формат payload ограничен [\w-] — мусор из подделанных ссылок не пролезает.
+    const source = text.trim().match(/^\/start\s+([\w-]{1,64})$/)?.[1] ?? null
+    await touchChat(fromId, msg.from?.username, name, source)
 
     if (text.trim().startsWith('/start')) {
       await sendMessage(chatId, intro(name), START_KB)
