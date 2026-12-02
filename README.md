@@ -4,7 +4,7 @@
 
 **Telegram Mini App и бот для продавцов Kaspi и Wildberries:** радар прибыльных ниш, слежка за ценами конкурентов, точный расчёт маржи и SEO-карточки на русском и казахском.
 
-**Бот:** [@TabysApp_bot](https://t.me/TabysApp_bot) — Mini App открывается из него.
+**Бот:** [@TabysApp_bot](https://t.me/TabysApp_bot) — Mini App открывается из него. Код Mini App — в репозитории [tabys-miniapp](https://github.com/t-kobes/tabys-miniapp).
 
 > **EN:** Tabys is a Telegram Mini App and bot for marketplace sellers in Kazakhstan (Kaspi, Wildberries): niche radar, competitor price tracking, exact margin calculation and bilingual RU/KK SEO listings. Serverless backend on Supabase Edge Functions with Postgres RLS, plus local market scrapers. This repository is the backend.
 
