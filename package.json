@@ -12,6 +12,6 @@
     "content": "node scripts/content/daily-content.mjs --force",
     "dashboard": "node scripts/metrics/dashboard.mjs",
     "menu-button": "node scripts/set-menu-button.mjs",
-    "test": "node --test"
+    "test": "node --test \"scripts/**/*.test.mjs\""
   }
 }
